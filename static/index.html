@@ -147,7 +147,8 @@
       font-weight: 600;
     }
 
-    button.primary:hover { background: var(--accent-hover); }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { opacity: 0.65; cursor: not-allowed; }
 
     button.secondary {
       background: var(--panel-2);
@@ -385,7 +386,7 @@
       <div id="docsTab" class="card hidden">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
           <h2 style="margin:0;">المصادر المفهرسة المتاحة</h2>
-          <button class="secondary" onclick="loadKnowledge()">تحديث القائمة</button>
+          <button type="button" class="secondary" id="refreshDocsBtn" onclick="loadKnowledge()">تحديث القائمة</button>
         </div>
         <div style="overflow-x:auto;">
           <table>
@@ -410,9 +411,31 @@
     let token = localStorage.getItem("sigma_token") || null;
     let currentUser = null;
 
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    function setButtonLoading(btn, isLoading, loadingText = "جاري التنفيذ...") {
+      if (!btn) return;
+      if (isLoading) {
+        btn.dataset.origText = btn.textContent;
+        btn.textContent = loadingText;
+        btn.disabled = true;
+      } else {
+        if (btn.dataset.origText) btn.textContent = btn.dataset.origText;
+        btn.disabled = false;
+      }
+    }
+
     function showAlert(msg, type = "ok") {
       const box = document.getElementById("globalAlert");
-      box.innerHTML = `<div class="status-msg ${type === "ok" ? "status-ok" : "status-err"}">${msg}</div>`;
+      box.innerHTML = `<div class="status-msg ${type === "ok" ? "status-ok" : "status-err"}">${escapeHtml(msg)}</div>`;
       setTimeout(() => { box.innerHTML = ""; }, 5000);
     }
 
@@ -444,6 +467,8 @@
 
     async function handleSignup(e) {
       e.preventDefault();
+      const btn = e.target.querySelector('button[type="submit"]');
+      setButtonLoading(btn, true, "جاري إنشاء الحساب...");
       try {
         const res = await fetch(`${API_BASE}/auth/signup`, {
           method: "POST",
@@ -470,11 +495,15 @@
         }
       } catch (err) {
         showAlert(err.message, "err");
+      } finally {
+        setButtonLoading(btn, false);
       }
     }
 
     async function handleLogin(e) {
       e.preventDefault();
+      const btn = e.target.querySelector('button[type="submit"]');
+      setButtonLoading(btn, true, "جاري الدخول...");
       try {
         const res = await fetch(`${API_BASE}/auth/login`, {
           method: "POST",
@@ -493,6 +522,8 @@
         showAlert("مرحبًا بك في سيجما");
       } catch (err) {
         showAlert(err.message, "err");
+      } finally {
+        setButtonLoading(btn, false);
       }
     }
 
@@ -531,10 +562,12 @@
 
     async function handleAsk(e) {
       e.preventDefault();
+      const btn = e.target.querySelector('button[type="submit"]');
       const question = document.getElementById("askQuestion").value.trim();
       const course_code = document.getElementById("askCourse").value.trim() || null;
       const top_k = parseInt(document.getElementById("askTopK").value, 10);
 
+      setButtonLoading(btn, true, "جاري البحث...");
       try {
         const res = await fetch(`${API_BASE}/ask`, {
           method: "POST",
@@ -557,11 +590,15 @@
         });
       } catch (err) {
         showAlert(err.message, "err");
+      } finally {
+        setButtonLoading(btn, false);
       }
     }
 
     async function handleIngestText(e) {
       e.preventDefault();
+      const btn = e.target.querySelector('button[type="submit"]');
+      setButtonLoading(btn, true, "جاري الفهرسة...");
       try {
         const res = await fetch(`${API_BASE}/ingest/text`, {
           method: "POST",
@@ -580,11 +617,14 @@
         e.target.reset();
       } catch (err) {
         showAlert(err.message, "err");
+      } finally {
+        setButtonLoading(btn, false);
       }
     }
 
     async function handleIngestPdf(e) {
       e.preventDefault();
+      const btn = e.target.querySelector('button[type="submit"]');
       const fileInput = document.getElementById("pdfFile");
       if (!fileInput.files.length) return;
 
@@ -595,6 +635,7 @@
       formData.append("source_authority", document.getElementById("pdfAuthority").value);
       formData.append("visibility_role", document.getElementById("pdfVisibility").value);
 
+      setButtonLoading(btn, true, "جاري الرفع والفهرسة...");
       try {
         const res = await fetch(`${API_BASE}/ingest/pdf`, {
           method: "POST",
@@ -607,10 +648,14 @@
         e.target.reset();
       } catch (err) {
         showAlert(err.message, "err");
+      } finally {
+        setButtonLoading(btn, false);
       }
     }
 
     async function loadKnowledge() {
+      const btn = document.getElementById("refreshDocsBtn");
+      setButtonLoading(btn, true, "جاري التحديث...");
       try {
         const res = await fetch(`${API_BASE}/knowledge`, {
           headers: { "Authorization": `Bearer ${token}` }
@@ -624,23 +669,26 @@
 
         (data.items || []).forEach(item => {
           const tr = document.createElement("tr");
+          const safeId = escapeHtml(item.id);
           tr.innerHTML = `
-            <td>${item.title}</td>
-            <td>${item.course_code || "عام"}</td>
-            <td>${item.source_authority}</td>
-            <td>${item.visibility_role}</td>
-            <td>${canDelete ? `<button class="danger" onclick="deleteChunk('${item.id}')">حذف</button>` : "-"}</td>
+            <td>${escapeHtml(item.title)}</td>
+            <td>${escapeHtml(item.course_code) || "عام"}</td>
+            <td>${escapeHtml(item.source_authority)}</td>
+            <td>${escapeHtml(item.visibility_role)}</td>
+            <td>${canDelete ? `<button type="button" class="danger" onclick="deleteChunk('${safeId}')">حذف</button>` : "-"}</td>
           `;
           tbody.appendChild(tr);
         });
       } catch (err) {
         showAlert(err.message, "err");
+      } finally {
+        setButtonLoading(btn, false);
       }
     }
 
     async function deleteChunk(id) {
       try {
-        const res = await fetch(`${API_BASE}/knowledge/${id}`, {
+        const res = await fetch(`${API_BASE}/knowledge/${encodeURIComponent(id)}`, {
           method: "DELETE",
           headers: { "Authorization": `Bearer ${token}` }
         });
