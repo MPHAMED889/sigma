@@ -1,8 +1,7 @@
 import os
 import io
-import json
 from typing import Optional, List, Dict, Any
-from fastapi import FastAPI, HTTPException, Header, UploadFile, File, Form
+from fastapi import FastAPI, Depends, HTTPException, Header, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -278,12 +277,12 @@ def login(req: LoginRequest):
 
 
 @app.get("/me")
-def get_me(user: Dict[str, Any] = get_current_user()):
+def get_me(user: Dict[str, Any] = Depends(get_current_user)):
     return {"user": user}
 
 
 @app.post("/ingest/text")
-def ingest_text(req: IngestTextRequest, user: Dict[str, Any] = get_current_user()):
+def ingest_text(req: IngestTextRequest, user: Dict[str, Any] = Depends(get_current_user)):
     require_staff(user)
     authority = req.source_authority if req.source_authority in ("professor", "ta", "syllabus", "regulation") else "professor"
     visibility = req.visibility_role if req.visibility_role in ("student", "ta", "professor", "admin") else "student"
@@ -319,7 +318,7 @@ async def ingest_pdf(
     source_authority: str = Form(default="professor"),
     visibility_role: str = Form(default="student"),
     academic_term: Optional[str] = Form(default=None),
-    user: Dict[str, Any] = get_current_user(),
+    user: Dict[str, Any] = Depends(get_current_user),
 ):
     require_staff(user)
     if not file.filename or not file.filename.lower().endswith(".pdf"):
@@ -359,7 +358,7 @@ async def ingest_pdf(
 
 
 @app.post("/ask")
-def ask_sigma(req: AskRequest, user: Dict[str, Any] = get_current_user()):
+def ask_sigma(req: AskRequest, user: Dict[str, Any] = Depends(get_current_user)):
     q_embedding = generate_embeddings([req.question.strip()])[0]
 
     rpc_params = {
@@ -439,7 +438,7 @@ def ask_sigma(req: AskRequest, user: Dict[str, Any] = get_current_user()):
 
 
 @app.get("/knowledge")
-def list_knowledge(course_code: Optional[str] = None, user: Dict[str, Any] = get_current_user()):
+def list_knowledge(course_code: Optional[str] = None, user: Dict[str, Any] = Depends(get_current_user)):
     query = supabase.table("knowledge_chunks").select(
         "id, title, chunk_index, course_code, doc_type, source_authority, visibility_role, academic_term, created_at"
     ).order("created_at", desc=True).limit(100)
@@ -461,7 +460,7 @@ def list_knowledge(course_code: Optional[str] = None, user: Dict[str, Any] = get
 
 
 @app.delete("/knowledge/{chunk_id}")
-def delete_knowledge(chunk_id: str, user: Dict[str, Any] = get_current_user()):
+def delete_knowledge(chunk_id: str, user: Dict[str, Any] = Depends(get_current_user)):
     require_staff(user)
     try:
         supabase.table("knowledge_chunks").delete().eq("id", chunk_id).execute()
@@ -471,14 +470,14 @@ def delete_knowledge(chunk_id: str, user: Dict[str, Any] = get_current_user()):
 
 
 @app.get("/admin/users")
-def list_users(user: Dict[str, Any] = get_current_user()):
+def list_users(user: Dict[str, Any] = Depends(get_current_user)):
     require_admin(user)
     res = supabase.table("profiles").select("*").order("created_at", desc=True).execute()
     return {"users": res.data or []}
 
 
 @app.patch("/admin/users/{user_id}/role")
-def update_user_role(user_id: str, req: UpdateRoleRequest, user: Dict[str, Any] = get_current_user()):
+def update_user_role(user_id: str, req: UpdateRoleRequest, user: Dict[str, Any] = Depends(get_current_user)):
     require_admin(user)
     if req.role not in ("student", "ta", "professor", "admin"):
         raise HTTPException(status_code=400, detail="Invalid role")
