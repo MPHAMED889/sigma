@@ -1,4 +1,7 @@
-fastapشsupabase
+fastapi
+uvicorn
+openai
+supabase
 pypdf
 python-multipart
 pydantic
