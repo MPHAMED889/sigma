@@ -1,4 +1,6 @@
 import os
+import sqlite3
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -26,6 +28,26 @@ SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-neon")
 UPDATES_TABLE = os.getenv("UPDATES_TABLE", "updates")
+UPDATES_DB = Path(os.getenv("UPDATES_DB", os.path.join(os.path.dirname(__file__), "updates.sqlite3")))
+
+
+def get_updates_db() -> sqlite3.Connection:
+    UPDATES_DB.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(UPDATES_DB)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS updates (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            course TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT 'announcement',
+            body TEXT NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    return conn
 
 
 class UpdatePayload(BaseModel):
@@ -60,32 +82,53 @@ async def health():
         "status": "ok",
         "supabase_configured": bool(SUPABASE_URL and SUPABASE_SERVICE_KEY),
         "gemini_configured": bool(GEMINI_API_KEY),
+        "updates_persisted": True,
     }
 
 
 @app.get("/api/updates")
 async def list_updates():
-    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
-        return []
-    url = f"{SUPABASE_URL}/rest/v1/{UPDATES_TABLE}?select=*&order=id.desc"
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(url, headers=supabase_headers())
-    if resp.status_code >= 400:
-        raise HTTPException(status_code=resp.status_code, detail=resp.text)
-    return resp.json()
+    if SUPABASE_URL and SUPABASE_SERVICE_KEY:
+        url = f"{SUPABASE_URL}/rest/v1/{UPDATES_TABLE}?select=*&order=id.desc"
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(url, headers=supabase_headers())
+            if resp.status_code < 400:
+                return resp.json()
+        except httpx.HTTPError:
+            pass
+
+    with get_updates_db() as conn:
+        rows = conn.execute(
+            "SELECT id, title, course, category, body FROM updates ORDER BY id DESC"
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 @app.post("/api/updates")
 async def create_update(payload: UpdatePayload):
-    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
-        raise HTTPException(status_code=500, detail="Supabase environment variables are missing.")
-    url = f"{SUPABASE_URL}/rest/v1/{UPDATES_TABLE}"
-    headers = {**supabase_headers(), "Prefer": "return=representation"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.post(url, json=payload.model_dump(), headers=headers)
-    if resp.status_code >= 400:
-        raise HTTPException(status_code=resp.status_code, detail=resp.text)
-    return resp.json()
+    if SUPABASE_URL and SUPABASE_SERVICE_KEY:
+        url = f"{SUPABASE_URL}/rest/v1/{UPDATES_TABLE}"
+        headers = {**supabase_headers(), "Prefer": "return=representation"}
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(url, json=payload.model_dump(), headers=headers)
+            if resp.status_code < 400:
+                return resp.json()
+        except httpx.HTTPError:
+            pass
+
+    with get_updates_db() as conn:
+        cursor = conn.execute(
+            "INSERT INTO updates (title, course, category, body) VALUES (?, ?, ?, ?)",
+            (payload.title, payload.course or "", payload.category or "announcement", payload.body),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT id, title, course, category, body FROM updates WHERE id = ?",
+            (cursor.lastrowid,),
+        ).fetchone()
+    return [dict(row)]
 
 
 @app.post("/api/chat")
