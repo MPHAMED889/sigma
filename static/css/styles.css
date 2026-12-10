@@ -1,0 +1,12 @@
+:root { --sigma-bg: #f8fafc; --sigma-card: #ffffff; --sigma-text: #0e3b43; --sigma-accent: #1c8c8c; --sigma-accent-dark: #167474; }
+.dark { --sigma-bg: #0b1318; --sigma-card: #111c24; --sigma-text: #e6f1f3; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; min-height: 100vh; background-color: var(--sigma-bg); color: var(--sigma-text); font-family: "Cairo", system-ui, -apple-system, sans-serif; }
+.sigma-card { background-color: var(--sigma-card); border: 1px solid rgba(28, 140, 140, 0.16); border-radius: 1rem; box-shadow: 0 8px 24px rgba(14, 59, 67, 0.06); }
+.dark .sigma-card { border-color: rgba(255, 255, 255, 0.08); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.sigma-btn-primary { background-color: var(--sigma-accent); color: #ffffff; font-weight: 700; border-radius: 0.75rem; padding: 0.65rem 1.1rem; transition: background-color 0.2s ease, transform 0.15s ease; }
+.sigma-btn-primary:hover:not(:disabled) { background-color: var(--sigma-accent-dark); }
+.sigma-btn-primary:active:not(:disabled) { transform: scale(0.98); }
+.sigma-btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+.sigma-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.sigma-scroll::-webkit-scrollbar-thumb { background: rgba(28, 140, 140, 0.35); border-radius: 9999px; }

@@ -1,0 +1,45 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure API base
+        run: |
+          API_BASE="${{ vars.SIGMA_API_BASE }}"
+          sed -i 's|href="/css/styles.css"|href="./css/styles.css"|; s|src="/js/|src="./js/|g' static/index.html
+          if [ -n "$API_BASE" ]; then
+            sed -i "s|data-api-base=\"\"|data-api-base=\"$API_BASE\"|" static/index.html
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: static
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
